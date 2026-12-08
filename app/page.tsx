@@ -111,6 +111,8 @@ export default async function HomePage() {
 
   return (
     <div style={{ maxWidth: 1280, margin: '0 auto', padding: '2.25rem 1.5rem 4rem' }}>
+      {/* React hoists this <meta> into the server-rendered <head> */}
+      <meta name="impact-site-verification" {...{ value: '69e02a8f-9244-4c51-9bb5-ef3e28e4616d' }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
 
       {/* ── Section 1: Hero ────────────────────────────────────────────── */}
