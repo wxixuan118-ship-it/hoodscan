@@ -19,6 +19,11 @@ export async function proxy(request: NextRequest) {
     url.pathname = pathname.replace(address, address.toLowerCase());
     return NextResponse.redirect(url, 308);
   }
+  const isBot = BOT_UA.test(request.headers.get('user-agent') ?? '');
+  if (!isBot) {
+    // Real human visitors always get live RPC/Blockscout fallback if no SEO snapshot exists.
+    return NextResponse.next();
+  }
   try {
     if ((await publishedRoutes()).has(`${kind}/${address}`)) return NextResponse.next();
   } catch {
@@ -26,7 +31,7 @@ export async function proxy(request: NextRequest) {
       status: 503, headers: { ...headers, 'Retry-After': '60' },
     });
   }
-  // Identical lightweight response for people and bots; no ISR disk entry for misses.
+  // Lightweight response for bots when no published snapshot exists (no ISR disk bloat).
   return new NextResponse(`<!doctype html><html lang="en"><head><meta name="robots" content="noindex,follow"><title>Snapshot not available | HoodScan</title></head><body><main><h1>${kind === 'token' ? 'Token' : 'Address'} snapshot not available</h1><p>${address}</p><p>This address has not yet been published in the snapshot directory.</p><a href="https://robinhoodchain.blockscout.com/${kind}/${address}">View live data on Blockscout</a></main></body></html>`, {
     status: kind === 'token' ? 404 : 200,
     headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' },

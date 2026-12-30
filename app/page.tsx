@@ -6,6 +6,7 @@ import { getTokenPrices } from '@/lib/price-service';
 import { getMostTraded } from '@/lib/db';
 import { pricedToken } from '@/lib/seo-types';
 import { timeAgo, formatNumber } from '@/lib/utils';
+import WatchlistStrip from '@/components/WatchlistStrip';
 
 export const revalidate = 12;
 
@@ -141,6 +142,17 @@ export default async function HomePage() {
             </span>
           ))}
         </div>
+      </div>
+
+      {/* ── Personal Watchlist Strip (Zero-Login Retention) ────────────── */}
+      <WatchlistStrip />
+
+      {/* ── Quick-Access Interactive Toolkit Strip ─────────────────────── */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem', marginBottom: '2.25rem' }}>
+        <NavCard href="/tools#token-audit" title="🛡️ AI Token Security Audit" desc="Scan any Robinhood Chain contract for mint, blacklist, proxy & holder risks + shareable X card." />
+        <NavCard href="/tools" title="🦊 1-Click MetaMask & Gas Calc" desc="Add Chain ID 4663 to your wallet, ping live RPC latency & estimate USD transfer/swap fees." />
+        <NavCard href="/watchlist" title="★ Wallet & Token Watchlist" desc="Bookmark wallets and ERC-20 tokens locally for instant daily tracking with zero login." />
+        <NavCard href="/learn" title="📘 Robinhood Chain Guides" desc="Original guides on reading tx receipts, gas optimization, DeFi safety & contract verification." />
       </div>
 
       {/* ── Section 2: Network Overview ────────────────────────────────── */}

@@ -4,7 +4,10 @@ import { shortenHash, timeAgo, formatDate } from '@/lib/utils';
 import { notFound } from 'next/navigation';
 import { getAddressSnapshot } from '@/lib/seo';
 import { isAddress } from '@/lib/seo-types';
+import { getNativeBalance, getTransactionCount, isContract } from '@/lib/robinhood-rpc';
+import { getAddressTransactions, getAddressTokenBalances } from '@/lib/blockscout';
 import SnapshotNotice from '@/components/SnapshotNotice';
+import WatchlistButton from '@/components/WatchlistButton';
 
 type Props = { params: Promise<{ address: string }> };
 
@@ -38,12 +41,29 @@ export default async function AddressPage({ params }: Props) {
 
   if (!isAddress(address)) notFound();
   const snapshot = await getAddressSnapshot(address);
-  if (!snapshot) return <div className="token-detail-page">
-    <h1>Address {address}</h1>
-    <p>This address does not yet have a published activity snapshot.</p>
-    <a href={`https://robinhoodchain.blockscout.com/address/${address}`} rel="noreferrer">View live balance and transactions on Blockscout ↗</a>
-  </div>;
-  const { ethBalance, displayTxs, tokenBalances, degraded, txCount, isContract: contractAccount } = snapshot.payload;
+  let ethBalance = '0';
+  let displayTxs: any[] = [];
+  let tokenBalances: any[] = [];
+  let degraded = false;
+  let txCount = 0;
+  let contractAccount = false;
+
+  if (snapshot) {
+    ({ ethBalance, displayTxs, tokenBalances, degraded, txCount, isContract: contractAccount } = snapshot.payload);
+  } else {
+    const [bal, count, isCtr, txs, tokBals] = await Promise.all([
+      getNativeBalance(address).catch(() => '0'),
+      getTransactionCount(address).catch(() => 0),
+      isContract(address).catch(() => false),
+      getAddressTransactions(address).catch(() => []),
+      getAddressTokenBalances(address).catch(() => []),
+    ]);
+    ethBalance = bal;
+    txCount = count ?? 0;
+    contractAccount = Boolean(isCtr);
+    displayTxs = Array.isArray(txs) ? txs.slice(0, 25) : [];
+    tokenBalances = Array.isArray(tokBals) ? tokBals.slice(0, 25) : [];
+  }
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -57,12 +77,19 @@ export default async function AddressPage({ params }: Props) {
     <div style={{ maxWidth: 1280, margin: '0 auto', padding: '2rem 1.5rem' }}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
 
-      <SnapshotNotice fetchedAt={snapshot.fetched_at} />
+      {snapshot ? <SnapshotNotice fetchedAt={snapshot.fetched_at} /> : (
+        <div style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.3)', borderRadius: 8, padding: '0.6rem 1rem', fontSize: '0.8rem', color: 'var(--foreground)', marginBottom: '1.25rem' }}>
+          Live RPC &amp; Blockscout data loaded directly from Robinhood Chain Mainnet.
+        </div>
+      )}
       {/* Address Header */}
       <div style={{ marginBottom: '2rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
-          <div style={{ width: 40, height: 40, borderRadius: '50%', background: `hsl(${parseInt(address.slice(2, 6), 16) % 360}, 70%, 50%)`, flexShrink: 0 }} />
-          <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>Wallet Address</h1>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <div style={{ width: 40, height: 40, borderRadius: '50%', background: `hsl(${parseInt(address.slice(2, 6), 16) % 360}, 70%, 50%)`, flexShrink: 0 }} />
+            <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{contractAccount ? 'Smart Contract Address' : 'Wallet Address'}</h1>
+          </div>
+          <WatchlistButton kind="address" address={address} label={`${address.slice(0, 8)}…${address.slice(-4)}`} />
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <code style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 6, padding: '0.375rem 0.75rem', fontSize: '0.875rem' }}>

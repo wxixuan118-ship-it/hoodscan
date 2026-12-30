@@ -8,6 +8,8 @@ const BASE = 'https://www.hood-chain.com';
 
 const STATIC: MetadataRoute.Sitemap = [
   { url: BASE,                          changeFrequency: 'hourly',  priority: 1.0 },
+  { url: `${BASE}/tools`,               changeFrequency: 'weekly',  priority: 0.9 },
+  { url: `${BASE}/watchlist`,           changeFrequency: 'weekly',  priority: 0.7 },
   { url: `${BASE}/learn`,               changeFrequency: 'weekly',  priority: 0.9 },
   ...LEARN_GUIDES.map((g) => ({
     url: `${BASE}/learn/${g.slug}`,

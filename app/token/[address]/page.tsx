@@ -5,6 +5,7 @@ import { formatNumber, shortenAddress, shortenHash, timeAgo } from '@/lib/utils'
 import { formatTokenAmount } from '@/lib/blockscout';
 import { getTokenSnapshot, SITE_URL } from '@/lib/seo';
 import SnapshotNotice from '@/components/SnapshotNotice';
+import WatchlistButton from '@/components/WatchlistButton';
 import { type TokenRiskReport } from '@/lib/token-risk';
 
 type Props = { params: Promise<{ address: string }> };
@@ -111,13 +112,31 @@ export default async function TokenPage({ params }: Props) {
         {token.iconUrl
           ? <img src={token.iconUrl} alt="" className="token-detail-icon" width={48} height={48} />
           : <span className="token-detail-icon fallback">{token.symbol.slice(0, 2)}</span>}
-        <div>
+        <div style={{ flex: 1 }}>
           <h1>{token.name} <span>({token.symbol})</span></h1>
           <div className="token-contract">
             <code>{token.address}</code>
             <span>{token.type}</span>
             {contract.verified && <em>✓ Contract verified</em>}
           </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <WatchlistButton kind="token" address={token.address} label={token.name} symbol={token.symbol} />
+          <Link
+            href={`/tools?audit=${token.address}#token-audit`}
+            style={{
+              padding: '0.45rem 0.85rem',
+              borderRadius: 8,
+              border: '1px solid var(--border)',
+              background: 'var(--surface)',
+              color: 'var(--foreground)',
+              fontSize: '0.82rem',
+              fontWeight: 600,
+              textDecoration: 'none',
+            }}
+          >
+            🛡️ Share Audit Card
+          </Link>
         </div>
       </header>
 

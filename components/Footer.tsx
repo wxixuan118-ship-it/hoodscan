@@ -15,6 +15,8 @@ export default function Footer() {
 
         <nav style={{ display: 'flex', flexWrap: 'wrap', gap: '1.25rem' }}>
           {[
+            ['Tools & Audit', '/tools'],
+            ['Watchlist', '/watchlist'],
             ['Learn', '/learn'],
             ['About', '/about'],
             ['Blocks', '/blocks'],
