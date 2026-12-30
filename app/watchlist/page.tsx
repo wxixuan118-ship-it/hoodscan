@@ -11,6 +11,27 @@ import {
   WatchlistKind,
 } from '@/lib/watchlist';
 
+const CLIENT_TOKEN_KEY = 'hoodscan_alert_client_token_v1';
+
+function getOrCreateClientToken(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const existing = window.localStorage.getItem(CLIENT_TOKEN_KEY);
+    if (existing && existing.length >= 12) return existing;
+    const bytes = new Uint8Array(12);
+    window.crypto.getRandomValues(bytes);
+    const token =
+      'hs_' +
+      Array.from(bytes)
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    window.localStorage.setItem(CLIENT_TOKEN_KEY, token);
+    return token;
+  } catch {
+    return 'hs_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  }
+}
+
 export default function WatchlistPage() {
   const [items, setItems] = useState<WatchlistItem[]>([]);
   const [kind, setKind] = useState<WatchlistKind>('address');
@@ -18,16 +39,51 @@ export default function WatchlistPage() {
   const [label, setLabel] = useState('');
   const [error, setError] = useState('');
 
-  // Alert preferences (local + email notice)
-  const [alertEmail, setAlertEmail] = useState('');
-  const [alertSaved, setAlertSaved] = useState(false);
+  // Cloud-synced Email & Telegram binding states
+  const [clientToken, setClientToken] = useState('');
+  const [email, setEmail] = useState('');
+  const [telegramChatId, setTelegramChatId] = useState('');
+  const [telegramUsername, setTelegramUsername] = useState('');
+  const [telegramVerified, setTelegramVerified] = useState(false);
+  const [whaleThresholdEth, setWhaleThresholdEth] = useState('5');
+  const [gasAlertGwei, setGasAlertGwei] = useState('0.05');
+  const [notifyNewTokens, setNotifyNewTokens] = useState(false);
+
+  const [capabilities, setCapabilities] = useState<{
+    databaseReady: boolean;
+    emailReady: boolean;
+    telegramReady: boolean;
+    telegramBotUsername: string;
+  }>({ databaseReady: true, emailReady: false, telegramReady: false, telegramBotUsername: '' });
+
+  const [savingBinding, setSavingBinding] = useState(false);
+  const [bindingMsg, setBindingMsg] = useState('');
+  const [bindingErr, setBindingErr] = useState('');
+  const [testingChannel, setTestingChannel] = useState<'email' | 'telegram' | null>(null);
 
   useEffect(() => {
     setItems(getWatchlist());
-    try {
-      const savedEmail = localStorage.getItem('hoodscan_alert_email') || '';
-      if (savedEmail) setAlertEmail(savedEmail);
-    } catch {}
+    const tok = getOrCreateClientToken();
+    setClientToken(tok);
+
+    if (tok) {
+      fetch(`/api/alerts/binding?token=${encodeURIComponent(tok)}`)
+        .then((r) => r.json())
+        .then((j) => {
+          if (j.capabilities) setCapabilities(j.capabilities);
+          if (j.binding) {
+            setEmail(j.binding.email || '');
+            setTelegramChatId(j.binding.telegram_chat_id || '');
+            setTelegramUsername(j.binding.telegram_username || '');
+            setTelegramVerified(Boolean(j.binding.telegram_verified));
+            setWhaleThresholdEth(String(j.binding.whale_threshold_eth ?? 5));
+            setGasAlertGwei(String(j.binding.gas_alert_gwei ?? 0.05));
+            setNotifyNewTokens(Boolean(j.binding.notify_new_tokens));
+          }
+        })
+        .catch(() => {});
+    }
+
     return subscribeWatchlist(() => setItems(getWatchlist()));
   }, []);
 
@@ -48,33 +104,105 @@ export default function WatchlistPage() {
     setLabel('');
   };
 
-  const handleSaveAlert = (e: React.FormEvent) => {
+  const handleSaveBinding = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!alertEmail.trim()) return;
+    setBindingMsg('');
+    setBindingErr('');
+    if (!email.trim() && !telegramChatId.trim() && !telegramUsername.trim()) {
+      setBindingErr('Please enter an Email address or Telegram Chat ID / @username.');
+      return;
+    }
+    setSavingBinding(true);
     try {
-      localStorage.setItem('hoodscan_alert_email', alertEmail.trim());
-    } catch {}
-    setAlertSaved(true);
-    setTimeout(() => setAlertSaved(false), 3000);
+      const resp = await fetch('/api/alerts/binding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientToken,
+          email: email.trim(),
+          telegramChatId: telegramChatId.trim(),
+          telegramUsername: telegramUsername.trim(),
+          watchedAddresses: items.map((i) => ({
+            kind: i.kind,
+            address: i.address,
+            label: i.label,
+          })),
+          whaleThresholdEth: Number.parseFloat(whaleThresholdEth) || 5,
+          gasAlertGwei: Number.parseFloat(gasAlertGwei) || 0.05,
+          notifyNewTokens,
+        }),
+      });
+      const json = await resp.json();
+      if (!resp.ok || !json.ok) {
+        throw new Error(json.error || 'Failed to save binding');
+      }
+      if (json.capabilities) setCapabilities(json.capabilities);
+      setBindingMsg('✓ Email & Telegram alert binding synced to cloud database!');
+    } catch (err) {
+      setBindingErr(err instanceof Error ? err.message : 'Failed to save binding.');
+    } finally {
+      setSavingBinding(false);
+    }
   };
+
+  const handleSendTest = async (channel: 'email' | 'telegram') => {
+    setBindingMsg('');
+    setBindingErr('');
+    setTestingChannel(channel);
+    try {
+      const resp = await fetch('/api/alerts/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientToken, channel }),
+      });
+      const json = await resp.json();
+      if (!json.ok) {
+        setBindingErr(json.error || `Failed to send test ${channel} alert.`);
+      } else {
+        setBindingMsg(
+          channel === 'telegram'
+            ? '✓ Test Telegram message delivered! Check your Telegram chat.'
+            : '✓ Test Email delivered! Check your inbox (or spam folder).',
+        );
+      }
+    } catch {
+      setBindingErr(`Network error while sending test ${channel} alert.`);
+    } finally {
+      setTestingChannel(null);
+    }
+  };
+
+  const tgDeepLink =
+    capabilities.telegramBotUsername && clientToken
+      ? `https://t.me/${capabilities.telegramBotUsername}?start=${encodeURIComponent(clientToken)}`
+      : '';
 
   return (
     <div style={{ maxWidth: 960, margin: '0 auto', padding: '3rem 1.5rem' }}>
       <div style={{ marginBottom: '2rem' }}>
-        <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>
-          Zero-Login Portfolio Tracker
+        <div
+          style={{
+            fontSize: '0.75rem',
+            fontWeight: 700,
+            color: 'var(--primary)',
+            textTransform: 'uppercase',
+            letterSpacing: '0.06em',
+            marginBottom: '0.4rem',
+          }}
+        >
+          Portfolio Tracker &amp; Real-Time Alerts
         </div>
         <h1 style={{ fontSize: '2rem', fontWeight: 800, margin: '0 0 0.5rem' }}>
           Robinhood Chain Watchlist
         </h1>
         <p style={{ color: 'var(--muted)', fontSize: '0.96rem', margin: 0, lineHeight: 1.65 }}>
-          Bookmark any Robinhood Chain wallet, whale address, or ERC-20 token for instant one-click
-          monitoring from the HoodScan homepage. Stored privately in your browser — no wallet
-          connection required.
+          Bookmark any Robinhood Chain wallet, whale address, or ERC-20 token, and bind your{' '}
+          <strong>Email</strong> or <strong>Telegram</strong> to receive instant Whale Transfer, Gas
+          Fee, and New Token alerts.
         </p>
       </div>
 
-      {/* Add Form */}
+      {/* Add Watchlist Form */}
       <form
         onSubmit={handleAdd}
         style={{
@@ -82,7 +210,7 @@ export default function WatchlistPage() {
           border: '1px solid var(--border)',
           borderRadius: 12,
           padding: '1.5rem',
-          marginBottom: '2rem',
+          marginBottom: '1.75rem',
           display: 'grid',
           gap: '0.85rem',
         }}
@@ -163,7 +291,7 @@ export default function WatchlistPage() {
           border: '1px solid var(--border)',
           borderRadius: 12,
           padding: '1.5rem',
-          marginBottom: '2rem',
+          marginBottom: '1.75rem',
         }}
       >
         <h2 style={{ fontSize: '1.1rem', fontWeight: 700, margin: '0 0 1rem' }}>
@@ -228,7 +356,7 @@ export default function WatchlistPage() {
                     Inspect →
                   </Link>
                   <Link
-                    href={`/tools?audit=${item.address}`}
+                    href={`/tools?audit=${item.address}#token-audit`}
                     style={{
                       padding: '0.4rem 0.8rem',
                       borderRadius: 7,
@@ -263,55 +391,244 @@ export default function WatchlistPage() {
         )}
       </div>
 
-      {/* Alert Early Access Box */}
-      <div
+      {/* Cloud Email & Telegram Binding Panel */}
+      <section
         style={{
           background: 'var(--surface)',
           border: '1px solid var(--border)',
           borderRadius: 12,
-          padding: '1.5rem',
+          padding: '1.75rem',
         }}
       >
-        <h2 style={{ fontSize: '1.05rem', fontWeight: 700, margin: '0 0 0.4rem' }}>
-          Whale &amp; Gas Price Alerts
-        </h2>
-        <p style={{ color: 'var(--muted)', fontSize: '0.86rem', margin: '0 0 1rem' }}>
-          Save your email to receive notifications when watched wallets move large balances or
-          Robinhood Chain gas drops below your target threshold.
-        </p>
-        <form onSubmit={handleSaveAlert} style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
-          <input
-            type="email"
-            value={alertEmail}
-            onChange={(e) => setAlertEmail(e.target.value)}
-            placeholder="you@example.com"
-            style={{
-              flex: '1 1 240px',
-              padding: '0.55rem 0.85rem',
-              borderRadius: 8,
-              border: '1px solid var(--border)',
-              background: 'var(--surface-2)',
-              color: 'var(--foreground)',
-              fontSize: '0.85rem',
-            }}
-          />
-          <button
-            type="submit"
-            style={{
-              padding: '0.55rem 1.1rem',
-              borderRadius: 8,
-              border: 'none',
-              background: 'var(--foreground)',
-              color: 'var(--background)',
-              fontWeight: 700,
-              fontSize: '0.84rem',
-              cursor: 'pointer',
-            }}
-          >
-            {alertSaved ? '✓ Preferences Saved' : 'Save Alert Email'}
-          </button>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.25rem' }}>
+          <div>
+            <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--primary)', textTransform: 'uppercase' }}>
+              Email &amp; Telegram Alert Binding
+            </div>
+            <h2 style={{ fontSize: '1.2rem', fontWeight: 800, margin: '0.25rem 0 0.35rem' }}>
+              Bind Email &amp; Telegram for Instant On-Chain Alerts
+            </h2>
+            <p style={{ color: 'var(--muted)', fontSize: '0.86rem', margin: 0 }}>
+              Sync your watched addresses to our cloud alert engine and get notified via Email or
+              Telegram whenever whales move funds or Robinhood Chain gas drops.
+            </p>
+          </div>
+          {tgDeepLink && (
+            <a
+              href={tgDeepLink}
+              target="_blank"
+              rel="noreferrer"
+              style={{
+                padding: '0.6rem 1rem',
+                borderRadius: 8,
+                background: '#229ED9',
+                color: '#fff',
+                fontWeight: 700,
+                fontSize: '0.82rem',
+                textDecoration: 'none',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              ✈️ 1-Click Bind Telegram Bot ↗
+            </a>
+          )}
+        </div>
+
+        <form onSubmit={handleSaveBinding} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem' }}>
+            {/* Email Channel */}
+            <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, padding: '1rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                <strong style={{ fontSize: '0.9rem' }}>📧 Email Alerts</strong>
+                <span style={{ fontSize: '0.72rem', color: capabilities.emailReady ? '#10b981' : 'var(--muted)' }}>
+                  {capabilities.emailReady ? '● SMTP Active' : '● Saved to DB'}
+                </span>
+              </div>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  padding: '0.55rem 0.75rem',
+                  borderRadius: 8,
+                  border: '1px solid var(--border)',
+                  background: 'var(--surface)',
+                  color: 'var(--foreground)',
+                  fontSize: '0.85rem',
+                }}
+              />
+            </div>
+
+            {/* Telegram Channel */}
+            <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, padding: '1rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                <strong style={{ fontSize: '0.9rem' }}>✈️ Telegram Alerts</strong>
+                <span style={{ fontSize: '0.72rem', color: telegramVerified ? '#10b981' : 'var(--muted)' }}>
+                  {telegramVerified ? '✓ Bot Bound' : capabilities.telegramReady ? '● Bot Ready' : '● Saved to DB'}
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                <input
+                  type="text"
+                  value={telegramChatId}
+                  onChange={(e) => setTelegramChatId(e.target.value)}
+                  placeholder="Chat ID (e.g. 123456789)"
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    padding: '0.55rem 0.75rem',
+                    borderRadius: 8,
+                    border: '1px solid var(--border)',
+                    background: 'var(--surface)',
+                    color: 'var(--foreground)',
+                    fontSize: '0.83rem',
+                    fontFamily: 'monospace',
+                  }}
+                />
+                <input
+                  type="text"
+                  value={telegramUsername}
+                  onChange={(e) => setTelegramUsername(e.target.value)}
+                  placeholder="@username (optional)"
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    padding: '0.55rem 0.75rem',
+                    borderRadius: 8,
+                    border: '1px solid var(--border)',
+                    background: 'var(--surface)',
+                    color: 'var(--foreground)',
+                    fontSize: '0.83rem',
+                  }}
+                />
+              </div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--muted)', marginTop: 6 }}>
+                Tip: Message <code>@userinfobot</code> on Telegram to get your numeric Chat ID.
+              </div>
+            </div>
+          </div>
+
+          {/* Alert Thresholds */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
+            <label style={{ fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ color: 'var(--muted)' }}>Whale Transfer Alert (≥ ETH)</span>
+              <input
+                type="number"
+                step="0.1"
+                min="0.01"
+                value={whaleThresholdEth}
+                onChange={(e) => setWhaleThresholdEth(e.target.value)}
+                style={{
+                  padding: '0.5rem 0.75rem',
+                  borderRadius: 8,
+                  border: '1px solid var(--border)',
+                  background: 'var(--surface-2)',
+                  color: 'var(--foreground)',
+                  fontSize: '0.85rem',
+                }}
+              />
+            </label>
+
+            <label style={{ fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ color: 'var(--muted)' }}>Low Gas Fee Alert (≤ Gwei)</span>
+              <input
+                type="number"
+                step="0.005"
+                min="0.0001"
+                value={gasAlertGwei}
+                onChange={(e) => setGasAlertGwei(e.target.value)}
+                style={{
+                  padding: '0.5rem 0.75rem',
+                  borderRadius: 8,
+                  border: '1px solid var(--border)',
+                  background: 'var(--surface-2)',
+                  color: 'var(--foreground)',
+                  fontSize: '0.85rem',
+                }}
+              />
+            </label>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                fontSize: '0.84rem',
+                marginTop: '1.2rem',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={notifyNewTokens}
+                onChange={(e) => setNotifyNewTokens(e.target.checked)}
+              />
+              <span>Notify me on new trending tokens</span>
+            </label>
+          </div>
+
+          {bindingErr && <div style={{ color: '#ef4444', fontSize: '0.84rem' }}>{bindingErr}</div>}
+          {bindingMsg && <div style={{ color: '#10b981', fontSize: '0.84rem', fontWeight: 600 }}>{bindingMsg}</div>}
+
+          <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', paddingTop: '0.25rem' }}>
+            <button
+              type="submit"
+              disabled={savingBinding}
+              style={{
+                padding: '0.65rem 1.3rem',
+                borderRadius: 8,
+                border: 'none',
+                background: 'var(--primary)',
+                color: '#fff',
+                fontWeight: 700,
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+              }}
+            >
+              {savingBinding ? 'Saving to Cloud...' : 'Save & Sync Alert Binding'}
+            </button>
+
+            <button
+              type="button"
+              disabled={testingChannel !== null || !email.trim()}
+              onClick={() => void handleSendTest('email')}
+              style={{
+                padding: '0.65rem 1rem',
+                borderRadius: 8,
+                border: '1px solid var(--border)',
+                background: 'var(--surface-2)',
+                color: 'var(--foreground)',
+                fontWeight: 600,
+                fontSize: '0.83rem',
+                cursor: 'pointer',
+              }}
+            >
+              {testingChannel === 'email' ? 'Sending...' : 'Send Test Email'}
+            </button>
+
+            <button
+              type="button"
+              disabled={testingChannel !== null || !telegramChatId.trim()}
+              onClick={() => void handleSendTest('telegram')}
+              style={{
+                padding: '0.65rem 1rem',
+                borderRadius: 8,
+                border: '1px solid var(--border)',
+                background: 'var(--surface-2)',
+                color: 'var(--foreground)',
+                fontWeight: 600,
+                fontSize: '0.83rem',
+                cursor: 'pointer',
+              }}
+            >
+              {testingChannel === 'telegram' ? 'Sending...' : 'Send Test Telegram'}
+            </button>
+          </div>
         </form>
-      </div>
+      </section>
     </div>
   );
 }

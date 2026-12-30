@@ -49,7 +49,12 @@ export default async function AddressPage({ params }: Props) {
   let contractAccount = false;
 
   if (snapshot) {
-    ({ ethBalance, displayTxs, tokenBalances, degraded, txCount, isContract: contractAccount } = snapshot.payload);
+    ethBalance = snapshot.payload.ethBalance;
+    displayTxs = snapshot.payload.displayTxs;
+    tokenBalances = snapshot.payload.tokenBalances;
+    degraded = Boolean(snapshot.payload.degraded);
+    txCount = snapshot.payload.txCount ?? 0;
+    contractAccount = Boolean(snapshot.payload.isContract);
   } else {
     const [bal, count, isCtr, txs, tokBals] = await Promise.all([
       getNativeBalance(address).catch(() => '0'),
