@@ -38,7 +38,30 @@ export default function Footer() {
           © {new Date().getFullYear()} HoodScan. Independent Robinhood Chain explorer — not affiliated with Robinhood Markets, Inc. Data provided for informational purposes only.
         </p>
 
-        <HomepageFooterBadge />
+        <div style={{ width: '100%', borderTop: '1px solid var(--border)', paddingTop: '0.85rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.9rem', fontSize: '0.8rem', color: 'var(--muted)' }}>
+            <span style={{ fontWeight: 600, color: 'var(--foreground)' }}>More Finance Tools:</span>
+            <a
+              href="https://umoney.me"
+              target="_blank"
+              rel="noopener"
+              style={{ color: 'var(--muted)', textDecoration: 'underline', textUnderlineOffset: 3 }}
+            >
+              UMoney — AI Personal Finance &amp; Tax
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="https://www.paycheckscalculator.org"
+              target="_blank"
+              rel="noopener"
+              style={{ color: 'var(--muted)', textDecoration: 'underline', textUnderlineOffset: 3 }}
+            >
+              Paycheck Calculator — US Take-Home Pay
+            </a>
+          </div>
+
+          <HomepageFooterBadge />
+        </div>
       </div>
     </footer>
   );
