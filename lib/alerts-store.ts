@@ -193,13 +193,15 @@ async function sendRawSmtpEmail(to: string, subject: string, body: string): Prom
   const port = Number(process.env.SMTP_PORT || 587);
   const user = String(process.env.SMTP_USER || '').trim();
   const pass = String(process.env.SMTP_PASS || '').trim();
-  const from = String(process.env.SMTP_FROM || user || 'alerts@hood-chain.com').trim();
+  const rawFrom = String(process.env.SMTP_FROM || user || 'alerts@hood-chain.com').trim();
+  const fromMatch = rawFrom.match(/<([^>]+)>/);
+  const fromEmail = (fromMatch ? fromMatch[1] : rawFrom).trim();
   if (!host || !user || !pass) {
     return { sent: false, error: 'SMTP_HOST/SMTP_USER/SMTP_PASS not configured.' };
   }
 
   return new Promise((resolve) => {
-    const secure = port === 465;
+    const secure = port === 465 || String(process.env.SMTP_SECURE || '').trim().toLowerCase() === 'true';
     const sock = secure
       ? tls.connect({ host, port, servername: host, timeout: 10_000 })
       : net.connect({ host, port, timeout: 10_000 });
@@ -244,7 +246,7 @@ async function sendRawSmtpEmail(to: string, subject: string, body: string): Prom
         send(Buffer.from(pass).toString('base64'));
       } else if (step === 4) {
         step = 5;
-        send(`MAIL FROM:<${from}>`);
+        send(`MAIL FROM:<${fromEmail}>`);
       } else if (step === 5) {
         step = 6;
         send(`RCPT TO:<${to}>`);
@@ -254,7 +256,7 @@ async function sendRawSmtpEmail(to: string, subject: string, body: string): Prom
       } else if (step === 7) {
         step = 8;
         const msg = [
-          `From: HoodScan Alerts <${from}>`,
+          `From: HoodScan Alerts <${fromEmail}>`,
           `To: <${to}>`,
           `Subject: ${subject}`,
           'MIME-Version: 1.0',
