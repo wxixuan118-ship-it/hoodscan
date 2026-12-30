@@ -41,7 +41,9 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Resources',
     items: [
+      { label: 'Learn & Guides', href: '/learn', badge: 'New' },
       { label: 'About HoodScan', href: '/about' },
+      { label: 'Contact', href: '/contact' },
       { label: 'Add Network', href: 'https://docs.robinhood.com/chain/add-network-to-wallet/', external: true },
       { label: 'Bridge Guide', href: 'https://docs.robinhood.com/', external: true },
       { label: 'Developer Docs', href: 'https://docs.robinhood.com/chain/', external: true },

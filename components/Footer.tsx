@@ -13,14 +13,18 @@ export default function Footer() {
           <span style={{ color: 'var(--muted)', fontSize: '0.8rem' }}>— Robinhood Chain Explorer</span>
         </div>
 
-        <nav style={{ display: 'flex', gap: '1.5rem' }}>
+        <nav style={{ display: 'flex', flexWrap: 'wrap', gap: '1.25rem' }}>
           {[
+            ['Learn', '/learn'],
             ['About', '/about'],
             ['Blocks', '/blocks'],
             ['Tokens', '/tokens'],
             ['Transactions', '/txs'],
             ['Wallet', '/wallet'],
             ['Partners', '/partners'],
+            ['Privacy Policy', '/privacy'],
+            ['Terms', '/terms'],
+            ['Contact', '/contact'],
           ].map(([label, href]) => (
             <Link key={href} href={href} style={{ color: 'var(--muted)', fontSize: '0.85rem' }}>
               {label}
@@ -28,8 +32,8 @@ export default function Footer() {
           ))}
         </nav>
 
-        <p style={{ color: 'var(--muted)', fontSize: '0.8rem', margin: 0 }}>
-          © {new Date().getFullYear()} HoodScan. Data provided for informational purposes only.
+        <p style={{ color: 'var(--muted)', fontSize: '0.78rem', margin: 0 }}>
+          © {new Date().getFullYear()} HoodScan. Independent Robinhood Chain explorer — not affiliated with Robinhood Markets, Inc. Data provided for informational purposes only.
         </p>
 
         <HomepageFooterBadge />
